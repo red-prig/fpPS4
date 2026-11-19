@@ -278,7 +278,7 @@ type
     OPSc_s, OPSc_ns, OPSc_p, OPSc_np, OPSc_l, OPSc_nl, OPSc_le, OPSc_nle,
     OPSc_e, OPSc_ne, OPSc_u, OPSc_nu,
     // Prefetch
-    OPSp_t0, OPSp_t1, OPSp_t2, OPSp_nta, OPSp_w,
+    OPSp_t0, OPSp_t1, OPSp_t2, OPSp_nta, OPSp_w, OPSp_it0, OPSp_it1, OPSp_rst2,
     // Generic size
     OPSx_8b, OPSx_16b, OPSx_b, OPSx_d, OPSx_dd, OPSx_dq, OPSx_dqa, OPSx_dqa32,
     OPSx_dqa64, OPSx_dqu, OPSx_dqu8, OPSx_dqu16, OPSx_dqu32, OPSx_dqu64,
@@ -754,7 +754,7 @@ const
     'o', 'no', 'b', 'nb', 'z', 'nz', 'be', 'nbe', 's', 'ns', 'p', 'np', 'l', 'nl', 'le', 'nle',
     'e', 'ne', 'u', 'nu',
     //
-    't0', 't1', 't2', 'nta', 'w',
+    't0', 't1', 't2', 'nta', 'w', 'it0', 'it1', 'rst2',
     '8b', '16b', 'b', 'd', 'dd', 'dq', 'dqa', 'dqa32', 'dqa64', 'dqu', 'dqu8',
     'dqu16', 'dqu32', 'dqu64', 'f32x4', 'f32x8', 'f64x2', 'f64x4', 'f128', 'hw',
     'i', 'i32x4', 'i32x8', 'i64x2', 'i64x4', 'i128', 'ip', 'lw', 'p', 'pd', 'ph',
@@ -2905,21 +2905,20 @@ end;
 
 procedure TX86Disassembler.DoGroup16;
 const
-  OPS: array[0..3] of TOpCodeSuffix = (OPSp_nta, OPSp_t0, OPSp_t1, OPSp_t2);
+  OPS: array[0..4] of TOpCodeSuffix = (OPSp_nta, OPSp_t0, OPSp_t1, OPSp_t2, OPSp_rst2);
 begin
   Assert(Code[CodeIdx] = $18, 'Not group 16');
 
   DecodeModRM;
 
-  if (ModRM.Mode <> 3) and (ModRM.Index < 4)
-  then begin
-    SetOpcode(OPprefetch, OPS[ModRM.Index]);
-    AddMb;
-  end
-  else begin
-    SetOpcode(OPnop);
-    if (ModRM.Mode <> 3)
-    then AddM;
+  if ModRM.Mode = 3
+  then SetOpcode(OPnop)
+  else case ModRM.Index of
+    0..4: begin SetOpcode(OPprefetch, OPS[ModRM.Index]); AddMb;          end;
+    6:    begin SetOpcode(OPprefetch, OPSp_it1        ); Check64; AddMb; end;
+    7:    begin SetOpcode(OPprefetch, OPSp_it0        ); Check64; AddMb; end;
+  else
+    begin SetOpcode(OPnop); AddM; end;
   end;
 end;
 
