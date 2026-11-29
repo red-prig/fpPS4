@@ -968,10 +968,6 @@ begin
     Exit(False);
    end;
   end else
-  if (next^.info.m_acl<>ord(m_acl)) then
-  begin
-   Exit(False);
-  end else
   if (curr^.__end<__end) and
      (curr^.__end<>next^.start) then
   begin
