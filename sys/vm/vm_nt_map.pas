@@ -80,6 +80,7 @@ type
   danger_zone:t_danger_zone;
   rmap       :t_vm_nt_rmap;  // (obj,offset) -> vaddr ranges
   rmap_on    :Boolean;       // reverse map is optional
+  maxp       :vm_prot_t;     // max supported protection
   property min_offset:vm_offset_t read header.sub.header.start write header.sub.header.start;
   property max_offset:vm_offset_t read header.sub.header.__end write header.sub.header.__end;
  end;
@@ -105,7 +106,7 @@ procedure sys_init_vm_nt;
 function  vm_nt_map_max(map:p_vm_nt_map):vm_offset_t;
 function  vm_nt_map_min(map:p_vm_nt_map):vm_offset_t;
 
-procedure vm_nt_map_init(map:p_vm_nt_map;min,max:vm_offset_t;enable_rmap:Boolean=False);
+procedure vm_nt_map_init(map:p_vm_nt_map;min,max:vm_offset_t;maxp:vm_prot_t;enable_rmap:Boolean=False);
 
 procedure vm_nt_map_rmap_enable(map:p_vm_nt_map;enable:Boolean);
 
@@ -280,7 +281,7 @@ begin
   begin
    r:=md_placeholder_commit(Pointer(entry^.start),
                             entry^.usize, //unaligned size
-                            (max and VM_RW),
+                            (max and map^.maxp),
                             entry^.obj^.hfile,
                             entry^.offset);
    if (r<>0) then
@@ -295,9 +296,11 @@ begin
    entry^.obj^.vtable^.mmmap(entry^.obj,entry^.start,entry^.offset,entry^.usize);
   end;
 
-  if ((prot and VM_RW)<>(max and VM_RW)) then
+  prot:=prot and max and map^.maxp;
+
+  if ((prot and map^.maxp)<>(max and map^.maxp)) then
   begin
-   r:=md_protect(Pointer(entry^.start),size,(prot and VM_RW));
+   r:=md_protect(Pointer(entry^.start),size,(prot and map^.maxp));
    if (r<>0) then
    begin
     LOG_CRITICAL(StdErr,'failed md_protect(',HexStr(entry^.start,11),',',HexStr(entry^.start+size,11),'):0x',HexStr(r,8));
@@ -536,7 +539,7 @@ begin
    begin
     r:=md_placeholder_commit(Pointer(curr^.start),
                              curr^.usize, //unaligned size
-                             (max and VM_RW),
+                             (max and map^.maxp),
                              stat.obj^.hfile,
                              curr^.offset);
     if (r<>0) then
@@ -652,7 +655,7 @@ begin
  end;
 end;
 
-procedure vm_nt_map_init(map:p_vm_nt_map;min,max:vm_offset_t;enable_rmap:Boolean=False);
+procedure vm_nt_map_init(map:p_vm_nt_map;min,max:vm_offset_t;maxp:vm_prot_t;enable_rmap:Boolean=False);
 begin
  map^.header.next:=@map^.header;
  map^.header.prev:=@map^.header;
@@ -661,6 +664,7 @@ begin
  map^.root:=nil;
  map^.rmap.root:=nil;
  map^.rmap_on:=enable_rmap;
+ map^.maxp:=maxp and VM_RWX;
  map^.danger_zone.Init;
  mtx_init(map^.lock,'vm_nt_map');
 end;
@@ -1210,6 +1214,11 @@ begin
  new_entry^.obj   :=obj;
  new_entry^.offset:=offset;
 
+ if (obj<>nil) then
+ begin
+  prot:=prot and obj^.maxp;
+ end;
+
  vm_nt_sub_map_init  (@new_entry^.sub,start,__end);
 
  //fill full map
@@ -1594,7 +1603,7 @@ begin
     max:=0;
    end;
 
-   vm_nt_sub_map_protect(@entry^.sub,e_start,e___end,(prot and max and VM_RW));
+   vm_nt_sub_map_protect(@entry^.sub,e_start,e___end,(prot and max and map^.maxp));
   end;
 
   entry:=entry^.next;
@@ -1835,7 +1844,7 @@ begin
 
    r:=md_placeholder_commit(curr,
                             size,
-                            (max and VM_RW),
+                            (max and map^.maxp),
                             obj^.hfile,
                             offset);
    if (r<>0) then

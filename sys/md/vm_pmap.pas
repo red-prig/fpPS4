@@ -303,8 +303,8 @@ begin
 
  sys_init_vm_nt;
 
- vm_nt_map_init(@pmap^.nt_map,VM_MINUSER_ADDRESS,VM_MAXUSER_ADDRESS,True);
- vm_nt_map_init(@pmap^.gp_map,VM_MIN_GPU_ADDRESS,VM_MAX_GPU_ADDRESS);
+ vm_nt_map_init(@pmap^.nt_map,VM_MINUSER_ADDRESS,VM_MAXUSER_ADDRESS,VM_RW,True);
+ vm_nt_map_init(@pmap^.gp_map,VM_MIN_GPU_ADDRESS,VM_MAX_GPU_ADDRESS,VM_RW);
 
  //exclude
  if Length(pmap_mem_guest)>1 then
@@ -340,7 +340,6 @@ type
   obj   :p_vm_int_obj;
   offset:QWORD;
   olocal:QWORD;
-  maxp  :vm_prot_t;
  end;
 
 procedure get_priv_fd(pmap:pmap_t;obj:vm_object_t;var info:t_fd_info);
@@ -349,8 +348,6 @@ var
  R     :DWORD;
  palloc:t_vm_priv_alloc;
 begin
- info.maxp:=VM_PROT_ALL;
-
  size:=(info.__end-info.start);
 
  R:=vm_priv_pool_alloc(@pmap^.priv_p,size,@palloc);
@@ -404,8 +401,6 @@ begin
  map_base:=obj^.un_pager.map_base;
  o:=info.offset;
 
- info.maxp:=VM_PROT_ALL;
-
  if (map_base>=Pointer(VM_MIN_DEV_ADDRESS)) and
     (map_base< Pointer(VM_MAX_DEV_ADDRESS)) then
  begin
@@ -436,8 +431,6 @@ var
  i:DWORD;
  r:DWORD;
 begin
- info.maxp:=VM_PROT_ALL;
-
  o:=info.offset;
 
  //get mem size
@@ -499,8 +492,6 @@ var
  offset:QWORD;
  r:Integer;
 begin
- info.maxp:=VM_PROT_ALL;
-
  size  :=(info.__end-info.start);
  offset:=info.offset;
 
@@ -517,7 +508,6 @@ begin
  if (size<>0) then
  begin
   Assert(info.obj<>nil);
-  info.maxp:=info.obj^.maxp;
  end;
 
  info.__end :=info.start+size; //fixup
@@ -848,7 +838,7 @@ begin
                        info.start,
                        info.__end,
                        delta,
-                       (prot and VM_RW));
+                       prot);
 
    if (r<>0) then
    begin
@@ -976,7 +966,7 @@ begin
                       info.start,
                       info.__end,
                       usize,       //unalign size
-                      (prot and info.maxp and VM_RW));
+                      prot);
 
   if (r<>0) then
   begin
@@ -1001,7 +991,7 @@ begin
                        info.start+VM_MIN_GPU_ADDRESS,
                        info.__end+VM_MIN_GPU_ADDRESS,
                        usize,       //unalign size
-                       convert_to_gpu_prot(prot and info.maxp));
+                       convert_to_gpu_prot(prot));
 
    if (r<>0) then
    begin
@@ -1143,7 +1133,7 @@ begin
                       info.start,
                       info.__end,
                       delta,
-                      (prot and VM_RW));
+                      prot);
 
   if (r<>0) then
   begin
@@ -1275,7 +1265,7 @@ begin
      vm_nt_map_protect(@pmap^.nt_map,
                        start,
                        __end,
-                       (prot and VM_RW));
+                       prot);
 
     end;
   OBJT_DEVICE:
