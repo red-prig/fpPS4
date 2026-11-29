@@ -855,7 +855,7 @@ begin
       Result:=0;
      end else
      begin
-      start:=entry^.start;
+      start:=entry^.start - entry^.offset;
       block:=(QWORD(addr) - start) div M_64K;
 
       Result:=kern_blockpool_map(map,obj,
@@ -922,7 +922,7 @@ begin
 
      if (len<>0) then
      begin
-      start:=entry^.start;
+      start:=entry^.start - entry^.offset;
       block:=(QWORD(addr) - start) div M_64K;
 
       blockpool_obj_unmap(map,obj,

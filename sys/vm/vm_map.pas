@@ -2255,7 +2255,14 @@ end;
  * it splits the entry into two.
  }
 procedure vm_map_clip_end(map:vm_map_t;entry:vm_map_entry_t;__end:vm_offset_t);
+var
+ obj:vm_object_t;
 begin
+ obj:=entry^.vm_obj;
+
+ if (obj<>nil) then
+ if (obj^.otype=OBJT_BLOCKPOOL) then Exit;
+
  if (__end<entry^.__end) then
  begin
   _vm_map_clip_end(map,entry,__end);
@@ -4207,7 +4214,10 @@ begin
    begin
     vm_blockpool_name_map_set_name(@map^.bname_map,entry^.start,entry^.__end,nil);
 
-    blockpool_obj_unmap(map,obj,entry^.start,0,IDX_TO_OFF(obj^.size) div M_64K);
+    blockpool_obj_unmap(map,obj,
+                        entry^.start - entry^.offset,
+                        entry^.offset div M_64K,
+                        (entry^.__end - entry^.start) div M_64K);
 
     next:=entry^.next;
 

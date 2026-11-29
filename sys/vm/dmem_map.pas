@@ -1028,62 +1028,65 @@ begin
   Exit(0);
  end;
 
- dmem_map_lock(map);
-
+ //check first, it needs dmem_map only
  if check then
  begin
-  //test c_count?
-  if not _dmem_map_test(map,OFF_TO_IDX(start),OFF_TO_IDX(start+len),0,m_acl) then
-  begin
-   dmem_map_unlock(map);
-   Exit(ENOENT);
-  end;
+  dmem_map_lock(map);
+   Result:=0;
+   //test c_count?
+   if not _dmem_map_test(map,OFF_TO_IDX(start),OFF_TO_IDX(start+len),0,m_acl) then
+   begin
+    Result:=ENOENT;
+   end;
+  dmem_map_unlock(map);
+  if (Result<>0) then Exit(ENOENT);
  end;
 
- Result:=dmem_map_delete(map,OFF_TO_IDX(start),OFF_TO_IDX(start+len),m_acl);
+ vmap:=map^.vmap;
+ rmap:=map^.rmap;
 
- dmem_map_unlock(map);
-
- if (Result=0) then
+ if (vmap<>nil) then
  begin
-  rmap:=map^.rmap;
+  vm_map_lock(vmap);
 
-  rmem_map_process_deferred(rmap); //flush
+   rmem_map_process_deferred(rmap); //flush
 
-  rmem_map_lock(rmap);
+   rmem_map_lock(rmap);
 
-   Result:=rmem_map_delete(rmap,0,start,start+len);
+   rmem_map_delete(rmap,0,start,start+len);
 
-  //dont call this rmem_map_process_deferred
-  rmem_map_unlock(rmap,False);
+   //dont call this rmem_map_process_deferred here
+   rmem_map_unlock(rmap,False);
 
-  if (Result=0) then
-  begin
    td:=curkthread;
    if (td<>nil) then
    if (td^.td_rmap_def_user<>nil) then
    begin
-    vmap:=map^.vmap;
+    entry:=td^.td_rmap_def_user;
 
     //iterate rmem_map_process_deferred
 
-    entry:=td^.td_rmap_def_user;
+    while (entry<>nil) do
+    begin
+     rmem_entry_del_vmap(vmap,entry);
 
-    vm_map_lock(vmap);
-
-     while (entry<>nil) do
-     begin
-      rmem_entry_del_vmap(vmap,entry);
-
-      entry:=entry^.next;
-     end;
-
-    vm_map_unlock(vmap);
-
-    //free all
-    rmem_map_process_deferred(rmap);
+     entry:=entry^.next;
+    end;
    end;
-  end;
+
+   dmem_map_lock(map);
+    Result:=dmem_map_delete(map,OFF_TO_IDX(start),OFF_TO_IDX(start+len),m_acl);
+   dmem_map_unlock(map);
+
+  vm_map_unlock(vmap);
+
+  //free all
+  rmem_map_process_deferred(rmap);
+ end else
+ begin
+  dmem_map_lock(map);
+   Result:=dmem_map_delete(map,OFF_TO_IDX(start),OFF_TO_IDX(start+len),m_acl);
+  dmem_map_unlock(map);
  end;
 
 end;

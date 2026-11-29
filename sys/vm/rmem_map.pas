@@ -747,7 +747,7 @@ begin
 
   entry:=rmem_map_insert_internal(map,entry,entry^.__end,__end);
 
-  rmem_entry_add_vaddr(map,entry,vaddr);
+  rmem_entry_add_vaddr(map,entry,vaddr + (entry^.start - start));
 
   entry:=entry^.next;
  end;
