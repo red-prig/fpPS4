@@ -947,6 +947,7 @@ var
  td:p_kthread;
  ksi:ksiginfo_t;
  __set:sigset_t;
+ error:Integer;
 begin
  td:=curkthread;
  if (td=nil) then
@@ -955,30 +956,30 @@ begin
   Exit(0);
  end;
 
- Result:=copyin(oset,@__set,sizeof(sigset_t));
- if (Result<>0) then
+ error:=copyin(oset,@__set,sizeof(sigset_t));
+ if (error<>0) then
  begin
-  td^.td_retval[0]:=EFAULT;
+  td^.td_retval[0]:=error;
   Exit(0);
  end;
 
- Result:=kern_sigtimedwait(td,__set,@ksi,nil);
- if (Result<>0) then
+ error:=kern_sigtimedwait(td,__set,@ksi,nil);
+ if (error<>0) then
  begin
-  if (Result=EINTR) then
+  if (error=EINTR) and (p_proc.p_osrel < 700000) then
   begin
-   Result:=ERESTART;
+   error:=ERESTART;
   end;
-  if (Result=ERESTART) then
+  if (error=ERESTART) then
   begin
-   Exit;
+   Exit(ERESTART);
   end;
-  td^.td_retval[0]:=Result;
+  td^.td_retval[0]:=error;
   Exit(0);
  end;
 
- Result:=copyout(@ksi.ksi_info.si_signo,sig,sizeof(Integer));
- td^.td_retval[0]:=Result;
+ error:=copyout(@ksi.ksi_info.si_signo,sig,sizeof(Integer));
+ td^.td_retval[0]:=error;
  Result:=0;
 end;
 
