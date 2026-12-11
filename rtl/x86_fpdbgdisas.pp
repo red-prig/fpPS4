@@ -131,7 +131,7 @@ type
   TInstructionFlag = (
     ifOnly32, ifOnly64, ifOnlyVex,
     ifPrefixLock, ifPrefixRep, ifPrefixRepE, ifPrefixRepNe,
-    ifPrefixAddr16, ifPrefixAddr32
+    ifPrefixAddr16, ifPrefixAddr32, ifPrefixData16
   );
 
   TOpCode = (
@@ -302,7 +302,7 @@ type
     Suffix: TOpcodeSuffix;
   end;
 
-  TOperandFlag = (ofMemory);
+  TOperandFlag = (ofMemory, ofSize, ofSegES, ofSegDS);
   TOperandFlags = set of TOperandFlag;
 
   TRegValue = packed object
@@ -503,6 +503,8 @@ type
     procedure CheckRepeat;
     procedure CheckRepeatX;
     procedure AddrPfx;
+    procedure Data16;
+    function ImpRegSize: TOperandSize;
 
     procedure ClearSIMDPrefix;
     procedure DecodeSIMD(AValidClear: TSimdOpcodes = [soNone, so66, soF2, soF3]; ASizeOK: Boolean = True);
@@ -597,6 +599,22 @@ const
   REXOFFSET: array[Boolean] of Byte = (0, 8);
   VEXOFFSET: array[Boolean] of Byte = (0, 16);
   MODE_SIZE:  array[TFPDMode] of TOperandSize = (os32, os64);
+  MEMPTR: array[TOperandSize] of RawByteString = (
+    { os0    } '',
+    { os8    } 'byte ptr ',
+    { os16   } 'word ptr ',
+    { os32   } 'dword ptr ',
+    { os64   } 'qword ptr ',
+    { os48   } '',
+    { os80   } 'tbyte ptr ',
+    { os128  } 'xmmword ptr ',
+    { os256  } 'ymmword ptr ',
+    { os512  } 'zmmword ptr ',
+    { os4096 } ''
+  );
+{$ifdef debug_OperandSize}
+  OSTEXT: array[TOperandSize] of RawByteString = ('os8', 'os16', 'os32', 'os64', 'os48', 'os80', 'os128');
+{$endif}
 
   REG_A = 0;
   REG_C = 1;
@@ -877,6 +895,22 @@ begin
     if ProcessMode = dm64
     then Include(Instruction^.Flags, ifPrefixAddr32)
     else Include(Instruction^.Flags, ifPrefixAddr16);
+  end;
+end;
+
+procedure TX86Disassembler.Data16;
+begin
+  if pre66 in Flags
+  then Include(Instruction^.Flags, ifPrefixData16);
+end;
+
+function TX86Disassembler.ImpRegSize: TOperandSize;
+begin
+  case AddressSize of
+    as16: Result := os16;
+    as32: Result := os32;
+  else
+    Result := os64;
   end;
 end;
 
@@ -1688,7 +1722,7 @@ end;
 procedure TX86Disassembler.AddMs;
 begin
   if (ProcessMode = dm64)
-  then AddModRM([modMem], os80, regNone)
+  then AddModRM([modMem], os0, regNone)
   else AddModRM([modMem], os48, regNone);
 end;
 
@@ -2679,14 +2713,14 @@ begin
   end
   else begin
     case ModRM.Index of
-      0: begin SetOpcode(OPsgdt, MSfx); AddMs; end;
-      1: begin SetOpcode(OPsidt, MSfx); AddMs; end;
-      2: begin SetOpcode(OPlgdt, MSfx); AddMs; end;
-      3: begin SetOpcode(OPlidt, MSfx); AddMs; end;
-      4: begin SetOpcode(OPsmsw);   AddMw_Rv; end;
+      0: begin if ProcessMode = dm64 then Data16; SetOpcode(OPsgdt, MSfx); AddMs; end;
+      1: begin if ProcessMode = dm64 then Data16; SetOpcode(OPsidt, MSfx); AddMs; end;
+      2: begin if ProcessMode = dm64 then Data16; SetOpcode(OPlgdt, MSfx); AddMs; end;
+      3: begin if ProcessMode = dm64 then Data16; SetOpcode(OPlidt, MSfx); AddMs; end;
+      4: begin Data16; SetOpcode(OPsmsw);   AddMw_Rv; end;
       //5 : invalid
-      6: begin SetOpcode(OPlmsw);   AddEw; end;
-      7: begin SetOpcode(OPinvlpg); AddMb; end;
+      6: begin Data16; SetOpcode(OPlmsw);   AddEw; end;
+      7: begin Data16; SetOpcode(OPinvlpg); AddMb; end;
     end;
   end;
 end;
@@ -4422,25 +4456,29 @@ begin
         AddGv; AddEv; AddIb;
       end;
       $6C: begin
-        AddrPfx;
-        SetOpcode(OPins, OPSx_b); CheckRepeat;
+        Data16;
+        SetOpcode(OPins);
+        AddOperand(RegValue(regGeneral, ImpRegSize, REG_DI), os8, 0, [], [ofMemory, ofSize, ofSegES]);
+        AddReg(regGeneral, os16, REG_D);
+        CheckRepeat;
       end;
       $6D: begin
-        AddrPfx;
-        if OperandSize = os16
-        then SetOpcode(OPins, OPSx_w)
-        else SetOpcode(OPins, OPSx_d);
+        SetOpcode(OPins);
+        AddOperand(RegValue(regGeneral, ImpRegSize, REG_DI), OperandSize, 0, [], [ofMemory, ofSize, ofSegES]);
+        AddReg(regGeneral, os16, REG_D);
         CheckRepeat;
       end;
       $6E: begin
-        AddrPfx;
-        SetOpcode(OPouts, OPSx_b); CheckRepeat;
+        Data16;
+        SetOpcode(OPouts);
+        AddReg(regGeneral, os16, REG_D);
+        AddOperand(RegValue(regGeneral, ImpRegSize, REG_SI), os8, 0, [], [ofMemory, ofSize, ofSegDS]);
+        CheckRepeat;
       end;
       $6F: begin
-        AddrPfx;
-        if OperandSize = os16
-        then SetOpcode(OPouts, OPSx_w)
-        else SetOpcode(OPouts, OPSx_d);
+        SetOpcode(OPouts);
+        AddReg(regGeneral, os16, REG_D);
+        AddOperand(RegValue(regGeneral, ImpRegSize, REG_SI), OperandSize, 0, [], [ofMemory, ofSize, ofSegDS]);
         CheckRepeat;
       end;
       $70..$7F: begin
@@ -4581,31 +4619,29 @@ begin
         AddReg(regGeneral, OperandSize, REG_A);
       end;
       $A4: begin
-        AddrPfx;
-        SetOpcode(OPmovs, OPSx_b); CheckRepeat;
+        Data16;
+        SetOpcode(OPmovs);
+        AddOperand(RegValue(regGeneral, ImpRegSize, REG_DI), os8, 0, [], [ofMemory, ofSize, ofSegES]);
+        AddOperand(RegValue(regGeneral, ImpRegSize, REG_SI), os8, 0, [], [ofMemory, ofSize, ofSegDS]);
+        CheckRepeat;
       end;
       $A5: begin
-        AddrPfx;
-        case OperandSize of
-          os64: SetOpcode(OPmovs, OPSx_q);
-          os32: SetOpcode(OPmovs, OPSx_d);
-        else
-          SetOpcode(OPmovs, OPSx_w);
-        end;
+        SetOpcode(OPmovs);
+        AddOperand(RegValue(regGeneral, ImpRegSize, REG_DI), OperandSize, 0, [], [ofMemory, ofSize, ofSegES]);
+        AddOperand(RegValue(regGeneral, ImpRegSize, REG_SI), OperandSize, 0, [], [ofMemory, ofSize, ofSegDS]);
         CheckRepeat;
       end;
       $A6: begin
-        AddrPfx;
-        SetOpcode(OPcmps, OPSx_b); CheckRepeatX;
+        Data16;
+        SetOpcode(OPcmps);
+        AddOperand(RegValue(regGeneral, ImpRegSize, REG_SI), os8, 0, [], [ofMemory, ofSize, ofSegDS]);
+        AddOperand(RegValue(regGeneral, ImpRegSize, REG_DI), os8, 0, [], [ofMemory, ofSize, ofSegES]);
+        CheckRepeatX;
       end;
       $A7: begin
-        AddrPfx;
-        case OperandSize of
-          os64: SetOpcode(OPcmps, OPSx_q);
-          os32: SetOpcode(OPcmps, OPSx_d);
-        else
-          SetOpcode(OPcmps, OPSx_w);
-        end;
+        SetOpcode(OPcmps);
+        AddOperand(RegValue(regGeneral, ImpRegSize, REG_SI), OperandSize, 0, [], [ofMemory, ofSize, ofSegDS]);
+        AddOperand(RegValue(regGeneral, ImpRegSize, REG_DI), OperandSize, 0, [], [ofMemory, ofSize, ofSegES]);
         CheckRepeatX;
       end;
       $A8: begin
@@ -4619,45 +4655,42 @@ begin
         AddIz;
       end;
       $AA: begin
-        AddrPfx;
-        SetOpcode(OPstos, OPSx_b); CheckRepeat;
+        Data16;
+        SetOpcode(OPstos);
+        AddOperand(RegValue(regGeneral, ImpRegSize, REG_DI), os8, 0, [], [ofMemory, ofSize, ofSegES]);
+        AddReg(regGeneral, os8, REG_A);
+        CheckRepeat;
       end;
       $AB: begin
-        AddrPfx;
-        case OperandSize of
-          os64: SetOpcode(OPstos, OPSx_q);
-          os32: SetOpcode(OPstos, OPSx_d);
-        else
-          SetOpcode(OPstos, OPSx_w);
-        end;
-        CheckRepeat;;
+        SetOpcode(OPstos);
+        AddOperand(RegValue(regGeneral, ImpRegSize, REG_DI), OperandSize, 0, [], [ofMemory, ofSize, ofSegES]);
+        AddReg(regGeneral, OperandSize, REG_A);
+        CheckRepeat;
       end;
       $AC: begin
-        AddrPfx;
-        SetOpcode(OPlods, OPSx_b); CheckRepeat;
+        Data16;
+        SetOpcode(OPlods);
+        AddReg(regGeneral, os8, REG_A);
+        AddOperand(RegValue(regGeneral, ImpRegSize, REG_SI), os8, 0, [], [ofMemory, ofSize, ofSegDS]);
+        CheckRepeat;
       end;
       $AD: begin
-        AddrPfx;
-        case OperandSize of
-          os64: SetOpcode(OPlods, OPSx_q);
-          os32: SetOpcode(OPlods, OPSx_d);
-        else
-          SetOpcode(OPlods, OPSx_w);
-        end;
+        SetOpcode(OPlods);
+        AddReg(regGeneral, OperandSize, REG_A);
+        AddOperand(RegValue(regGeneral, ImpRegSize, REG_SI), OperandSize, 0, [], [ofMemory, ofSize, ofSegDS]);
         CheckRepeat;
       end;
       $AE: begin
-        AddrPfx;
-        SetOpcode(OPscas, OPSx_b); CheckRepeatX;
+        Data16;
+        SetOpcode(OPscas);
+        AddReg(regGeneral, os8, REG_A);
+        AddOperand(RegValue(regGeneral, ImpRegSize, REG_DI), os8, 0, [], [ofMemory, ofSize, ofSegES]);
+        CheckRepeatX;
       end;
       $AF: begin
-        AddrPfx;
-        case OperandSize of
-          os64: SetOpcode(OPscas, OPSx_q);
-          os32: SetOpcode(OPscas, OPSx_d);
-        else
-          SetOpcode(OPscas, OPSx_w);
-        end;
+        SetOpcode(OPscas);
+        AddReg(regGeneral, OperandSize, REG_A);
+        AddOperand(RegValue(regGeneral, ImpRegSize, REG_DI), OperandSize, 0, [], [ofMemory, ofSize, ofSegES]);
         CheckRepeatX;
       end;
       //---
@@ -4776,8 +4809,8 @@ begin
         SetOpcode(OPsalc); Check32;
       end;
       $D7: begin
-        AddrPfx;
         SetOpcode(OPxlat);
+        AddOperand(RegValue(regGeneral, ImpRegSize, REG_B), os8, 0, [], [ofMemory, ofSize, ofSegDS]);
       end;
       $D8..$DF: begin
         DoX87;
@@ -5097,29 +5130,13 @@ end;
 
 procedure TX86AsmDecoder.Disassemble(var AAddress: Pointer; out
   ACodeBytes: RawByteString; out ACode: RawByteString; out AnInfo: TDbgInstInfo);
-const
-  MEMPTR: array[TOperandSize] of RawByteString = (
-    { os0    } '',
-    { os8    } 'byte ptr ',
-    { os16   } 'word ptr ',
-    { os32   } 'dword ptr ',
-    { os64   } 'qword ptr ',
-    { os48   } '',
-    { os80   } 'tbyte ptr ',
-    { os128  } 'xmmword ptr ',
-    { os256  } 'ymmword ptr ',
-    { os512  } 'zmmword ptr ',
-    { os4096 } ''
-  );
-{$ifdef debug_OperandSize}
-  OSTEXT: array[TOperandSize] of RawByteString = ('os8', 'os16', 'os32', 'os64', 'os48', 'os80', 'os128');
-{$endif}
 var
   S, Soper: RawByteString;
   n, i: Integer;
   TargetAddrOffs: Int64;
   HasMem: Boolean;
   OpcodeName: RawByteString;
+  SegPfx: RawByteString;
   Code: PByte;
 begin
   AnInfo := default(TDbgInstInfo);
@@ -5143,10 +5160,22 @@ begin
     if Soper <> '' then Soper := Soper + ',';
     if ofMemory in Instr.Operand[n].Flags
     then begin
-      S := Instr.SegmentStr + '[' + S + ']';
+      if Instr.Operand[n].Flags * [ofSegES, ofSegDS] <> []
+      then begin
+        if FProcess.Mode = dm32
+        then begin
+          if ofSegES in Instr.Operand[n].Flags
+          then SegPfx := 'es:'
+          else SegPfx := 'ds:';
+        end
+        else SegPfx := '';
+      end
+      else SegPfx := Instr.SegmentStr;
+      S := SegPfx + '[' + S + ']';
       if (Instr.OperCnt = 1)
 //      or (Instr.Operand[n].Size <> os32)
       or (Instr.Operand[1].Size <> Instr.Operand[2].Size)
+      or (ofSize in Instr.Operand[n].Flags)
       then S := MEMPTR[Instr.Operand[n].Size] + S;
       HasMem := True;
     end;
@@ -5201,6 +5230,8 @@ begin
     OpcodeName := 'addr16 '+OpcodeName ;
   if ifPrefixAddr32 in Instr.Flags then
     OpcodeName := 'addr32 '+OpcodeName ;
+  if ifPrefixData16 in Instr.Flags then
+    OpcodeName := 'data16 '+OpcodeName ;
   if ifPrefixRep in Instr.Flags then
     OpcodeName := 'rep '+OpcodeName ;
   if ifPrefixRepE in Instr.Flags then
